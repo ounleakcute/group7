@@ -1,4 +1,4 @@
-import { Routes, Route, Navigate } from 'react-router-dom'
+
 import { Routes, Route, Navigate } from 'react-router-dom'
 import { useAuth } from './context/AuthContext'
 
@@ -44,7 +44,11 @@ function PublicRoute({ children }) {
   const { user, loading } = useAuth()
 
   if (loading) {
-    return <div className="page" style={{ textAlign: 'center', padding: 80 }}>Loading...</div>
+    return (
+      <div className="page" style={{ textAlign: 'center', padding: 80 }}>
+        Loading...
+      </div>
+    )
   }
 
   if (user) {
@@ -112,8 +116,8 @@ export default function App() {
             </ProtectedRoute>
           }
         />
-        <Route path="/api-test" element={<ApiTest />} />
 
+        <Route path="/api-test" element={<ApiTest />} />
         <Route path="/contact" element={<Contact />} />
 
         <Route
@@ -124,22 +128,24 @@ export default function App() {
             </ProtectedRoute>
           }
         />
+
         <Route
-  path="/my-orders"
-  element={
-    <ProtectedRoute>
-      <MyOrders />
-    </ProtectedRoute>
-  }
-/>
-<Route
-  path="/my-profile"
-  element={
-    <ProtectedRoute>
-      <MyProfile />
-    </ProtectedRoute>
-  }
-/>
+          path="/my-orders"
+          element={
+            <ProtectedRoute>
+              <MyOrders />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/my-profile"
+          element={
+            <ProtectedRoute>
+              <MyProfile />
+            </ProtectedRoute>
+          }
+        />
 
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
