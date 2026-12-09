@@ -1,5 +1,26 @@
-import { createContext, useContext, useEffect, useState } from 'react'
-import { supabase } from '../lib/supabase'
+
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useState
+} from 'react'
+
+import {
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+  signOut,
+  onAuthStateChanged
+} from 'firebase/auth'
+
+import {
+  doc,
+  getDoc,
+  setDoc,
+  serverTimestamp
+} from 'firebase/firestore'
+
+import { auth, db } from '../lib/firebase'
 
 const AuthContext = createContext()
 
@@ -7,140 +28,148 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null)
   const [loading, setLoading] = useState(true)
 
-  async function loadUser(sessionUser) {
-    if (!sessionUser) {
+  // LOAD USER FROM FIRESTORE
+  async function loadUser(firebaseUser) {
+    if (!firebaseUser) {
       setUser(null)
       return null
     }
 
-    const { data, error } = await supabase
-      .from('user_roles')
-      .select('role')
-      .eq('user_id', sessionUser.id)
-      .maybeSingle()
+    try {
+      const userRef = doc(db, 'users', firebaseUser.uid)
+      const userSnap = await getDoc(userRef)
 
-    if (error) {
-      console.error('Role error:', error.message)
+      let profile
+
+      if (userSnap.exists()) {
+        profile = userSnap.data()
+      } else {
+        // New account: default role is always user
+        profile = {
+          email: firebaseUser.email || '',
+          role: 'user',
+          full_name: firebaseUser.displayName || '',
+          phone: '',
+          address: '',
+          createdAt: serverTimestamp()
+        }
+
+        await setDoc(userRef, profile)
+      }
+
+      const currentUser = {
+        id: firebaseUser.uid,
+        email: firebaseUser.email || '',
+        role: profile.role || 'user',
+        full_name: profile.full_name || '',
+        phone: profile.phone || '',
+        address: profile.address || ''
+      }
+
+      setUser(currentUser)
+      return currentUser
+    } catch (error) {
+      console.error('Firebase user profile error:', error)
+      setUser(null)
+      return null
     }
-
-    // ពិនិត្យថា Supabase បានទាញ Role ត្រឹមត្រូវឬអត់
-    console.log('Logged-in email:', sessionUser.email)
-    console.log('Role query data:', data)
-    console.log('Role query error:', error)
-
-  const currentUser = {
-  id: sessionUser.id,
-  email: sessionUser.email,
-  role: data?.role || 'user',
-  full_name: sessionUser.user_metadata?.full_name || '',
-  phone: sessionUser.user_metadata?.phone || '',
-  address: sessionUser.user_metadata?.address || ''
-}
-
-    console.log('Current user:', currentUser)
-
-    setUser(currentUser)
-    return currentUser
   }
 
+  // CHECK LOGIN STATE
   useEffect(() => {
-    let mounted = true
-
-    async function init() {
-      const { data, error } = await supabase.auth.getSession()
-
-      if (error) {
-        console.error('Session error:', error.message)
-      }
-
-      if (mounted) {
-        await loadUser(data.session?.user || null)
+    const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
+      try {
+        await loadUser(firebaseUser)
+      } finally {
         setLoading(false)
       }
-    }
-
-    init()
-
-    const {
-      data: { subscription }
-    } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (!mounted) return
-
-      Promise.resolve().then(() => {
-        if (mounted) loadUser(session?.user || null)
-      })
     })
 
-    return () => {
-      mounted = false
-      subscription.unsubscribe()
-    }
+    return () => unsubscribe()
   }, [])
 
   // REGISTER
-  async function register(email, password) {
+  async function register(email, password, profile = {}) {
     email = email.trim().toLowerCase()
 
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return { error: 'Please enter a valid email!' }
     }
 
-    if (password.length < 5) {
-      return { error: 'Password must be at least 5 characters!' }
+    if (password.length < 6) {
+      return { error: 'Password must be at least 6 characters!' }
     }
 
     if (email === 'admin@gmail.com') {
       return { error: 'This email is reserved!' }
     }
 
-    const { data, error } = await supabase.auth.signUp({
-      email,
-      password
-    })
+    try {
+      const credential = await createUserWithEmailAndPassword(
+        auth,
+        email,
+        password
+      )
 
-    if (error) {
-      return { error: error.message }
-    }
+      const userRef = doc(db, 'users', credential.user.uid)
 
-    if (!data.user || !data.session) {
+      await setDoc(userRef, {
+        email,
+        role: 'user',
+        full_name: profile.full_name || profile.fullName || '',
+        phone: profile.phone || '',
+        address: profile.address || '',
+        createdAt: serverTimestamp()
+      })
+
+      const currentUser = await loadUser(credential.user)
+
       return {
-        error: 'Please turn OFF Confirm Email in Supabase first.'
+        success: true,
+        user: currentUser
       }
-    }
-
-    const currentUser = await loadUser(data.user)
-
-    return {
-      success: true,
-      user: currentUser
+    } catch (error) {
+      console.error('Firebase Register Error:', error)
+      return { error: error.message }
     }
   }
 
   // LOGIN
   async function login(email, password) {
-    const { data, error } = await supabase.auth.signInWithPassword({
-      email: email.trim().toLowerCase(),
-      password
-    })
+    try {
+      const credential = await signInWithEmailAndPassword(
+        auth,
+        email.trim().toLowerCase(),
+        password
+      )
 
-    if (error) return { error: error.message }
+      const currentUser = await loadUser(credential.user)
 
-    const currentUser = await loadUser(data.user)
+      if (!currentUser) {
+        return {
+          error: 'Cannot load your account profile. Please check Firestore Rules.'
+        }
+      }
 
-    return {
-      success: true,
-      user: currentUser
+      return {
+        success: true,
+        user: currentUser
+      }
+    } catch (error) {
+      console.error('Firebase Login Error:', error)
+      return { error: error.message }
     }
   }
 
   // LOGOUT
   async function logout() {
-    const { error } = await supabase.auth.signOut()
-
-    if (error) return { error: error.message }
-
-    setUser(null)
-    return { success: true }
+    try {
+      await signOut(auth)
+      setUser(null)
+      return { success: true }
+    } catch (error) {
+      return { error: error.message }
+    }
   }
 
   return (

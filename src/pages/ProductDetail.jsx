@@ -5,22 +5,47 @@ import {
   ShoppingBag,
   Heart,
   Flame,
-  Clock,
-  Tag
+  Clock
 } from 'lucide-react'
-import { supabase } from '../lib/supabase'
+
+import {
+  doc,
+  getDoc,
+  collection,
+  query,
+  where,
+  getDocs,
+  limit
+} from 'firebase/firestore'
+
+import { db } from '../lib/firebase'
+
+// Check sale end date (supports Firestore Timestamp)
+function getSaleEndTime(product) {
+  if (!product?.sale_end) return null
+
+  if (typeof product.sale_end?.toDate === 'function') {
+    return product.sale_end.toDate().getTime()
+  }
+
+  const time = new Date(product.sale_end).getTime()
+
+  return Number.isNaN(time) ? null : time
+}
 
 function isSaleActive(product) {
-  if (Number(product.discount || 0) <= 0) return false
+  if (Number(product?.discount || 0) <= 0) return false
 
-  if (!product.sale_end) return true
+  const endTime = getSaleEndTime(product)
 
-  return new Date(product.sale_end).getTime() > Date.now()
+  if (!endTime) return !product.sale_end
+
+  return endTime > Date.now()
 }
 
 function getSalePrice(product) {
-  const price = Number(product.price || 0)
-  const discount = Number(product.discount || 0)
+  const price = Number(product?.price || 0)
+  const discount = Number(product?.discount || 0)
 
   return Math.max(0, price - (price * discount / 100))
 }
@@ -28,7 +53,17 @@ function getSalePrice(product) {
 function getCountdown(endDate, now) {
   if (!endDate) return 'Special price'
 
-  const difference = new Date(endDate).getTime() - now
+  let endTime
+
+  if (typeof endDate?.toDate === 'function') {
+    endTime = endDate.toDate().getTime()
+  } else {
+    endTime = new Date(endDate).getTime()
+  }
+
+  if (Number.isNaN(endTime)) return 'Special price'
+
+  const difference = endTime - now
 
   if (difference <= 0) return 'Sale ended'
 
@@ -55,27 +90,68 @@ export default function ProductDetail() {
   const [isFavorite, setIsFavorite] = useState(false)
   const [now, setNow] = useState(Date.now())
 
-  // Load product from Supabase
+  // Load product from Firebase
   useEffect(() => {
     let active = true
 
     async function loadProduct() {
       setLoading(true)
+      setProduct(null)
 
-      const { data, error } = await supabase
-        .from('products')
-        .select('*')
-        .eq('id', id)
-        .maybeSingle()
+      try {
+        let foundProduct = null
 
-      if (error) {
-        console.error('Product error:', error.message)
-      }
+        // 1. Find by Firebase document ID
+        const productRef = doc(db, 'products', id)
+        const productSnap = await getDoc(productRef)
 
-      if (active) {
-        setProduct(data || null)
+        if (productSnap.exists()) {
+          foundProduct = {
+            ...productSnap.data(),
+            id: productSnap.id
+          }
+        }
 
-        if (data) {
+        // 2. Fallback: find imported old Supabase product
+        // Its Firebase document ID may be legacy_<oldId>
+        if (!foundProduct) {
+          const productsRef = collection(db, 'products')
+
+          let oldProductQuery = query(
+            productsRef,
+            where('legacy_id', '==', id),
+            limit(1)
+          )
+
+          let oldProductSnap = await getDocs(oldProductQuery)
+
+          // Support numeric legacy IDs too
+          if (oldProductSnap.empty && /^\d+$/.test(id)) {
+            oldProductQuery = query(
+              productsRef,
+              where('legacy_id', '==', Number(id)),
+              limit(1)
+            )
+
+            oldProductSnap = await getDocs(oldProductQuery)
+          }
+
+          if (!oldProductSnap.empty) {
+            const oldDoc = oldProductSnap.docs[0]
+
+            foundProduct = {
+              ...oldDoc.data(),
+              id: oldDoc.id
+            }
+          }
+        }
+
+        if (!active) return
+
+        setProduct(foundProduct)
+
+        // Keep local cache for compatibility with other pages
+        if (foundProduct) {
           let products = []
 
           try {
@@ -87,18 +163,32 @@ export default function ProductDetail() {
           }
 
           const next = [
-            ...products.filter(p => String(p.id) !== String(data.id)),
-            data
+            ...products.filter(
+              p => String(p.id) !== String(foundProduct.id)
+            ),
+            foundProduct
           ]
 
           localStorage.setItem('l-products', JSON.stringify(next))
         }
+      } catch (error) {
+        console.error('Firebase Load Product Error:', error)
 
-        setLoading(false)
+        if (active) {
+          setProduct(null)
+        }
+      } finally {
+        if (active) {
+          setLoading(false)
+        }
       }
     }
 
-    loadProduct()
+    if (id) {
+      loadProduct()
+    } else {
+      setLoading(false)
+    }
 
     return () => {
       active = false
@@ -145,7 +235,7 @@ export default function ProductDetail() {
     }
   }, [product])
 
-  // Add to cart with current sale price
+  // Add to cart
   function addCart() {
     if (!product) return
 
@@ -259,9 +349,10 @@ export default function ProductDetail() {
         <img
           src={
             product.image ||
+            product.image_url ||
             'https://placehold.co/600x600?text=Beauty+Product'
           }
-          alt={product.name}
+          alt={product.name || 'Beauty Product'}
           onError={e => {
             e.currentTarget.src =
               'https://placehold.co/600x600?text=No+Image'
@@ -279,9 +370,8 @@ export default function ProductDetail() {
       <div className="detail-content">
         <small>{product.category || 'Beauty'}</small>
 
-        <h1>{product.name}</h1>
+        <h1>{product.name || 'Beauty Product'}</h1>
 
-        {/* PRICE */}
         <div className="detail-price-area">
           {saleActive ? (
             <>
@@ -302,7 +392,6 @@ export default function ProductDetail() {
           )}
         </div>
 
-        {/* FLASH SALE COUNTDOWN */}
         {saleActive && (
           <div className="detail-flash-sale">
             <div className="detail-flash-heading">
@@ -319,12 +408,15 @@ export default function ProductDetail() {
               </span>
             </div>
 
-            <p>Enjoy this special price before the offer ends! 💗</p>
+            <p>
+              Enjoy this special price before the offer ends! 💗
+            </p>
           </div>
         )}
 
         <p className="detail-description">
-          {product.description || 'A lovely beauty product selected for you.'}
+          {product.description ||
+            'A lovely beauty product selected for you.'}
         </p>
 
         <button className="primary-btn" onClick={addCart}>

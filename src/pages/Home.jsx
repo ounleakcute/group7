@@ -1,7 +1,9 @@
 
-import { supabase } from '../lib/supabase'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { collection, onSnapshot } from 'firebase/firestore'
+import { db } from '../lib/firebase'
+
 import {
   Heart,
   ShoppingCart,
@@ -120,51 +122,48 @@ export default function Home() {
   const [loadError, setLoadError] = useState('')
   const [now, setNow] = useState(Date.now())
 
-  // Load products from Supabase
+  // Load products from Firebase Firestore
   useEffect(() => {
     let active = true
 
-    async function loadProducts() {
-      const { data, error } = await supabase
-        .from('products')
-        .select('*')
-        .order('id', { ascending: true })
+    const unsubscribe = onSnapshot(
+      collection(db, 'products'),
+      (snapshot) => {
+        if (!active) return
 
-      if (!active) return
+        const list = snapshot.docs.map(item => ({
+          ...item.data(),
+          id: item.id
+        }))
 
-      if (error) {
-        console.error('Load products error:', error.message)
-        setLoadError('Could not load products. Please try again.')
+        // Sort products
+        list.sort((a, b) =>
+          String(a.id).localeCompare(String(b.id), undefined, {
+            numeric: true
+          })
+        )
+
+        setProducts(list)
+        localStorage.setItem('l-products', JSON.stringify(list))
+        setLoadError('')
         setLoading(false)
-        return
+      },
+      (error) => {
+        if (!active) return
+
+        console.error('Firebase Load Products Error:', error)
+
+        setLoadError(
+          'Could not load products from Firebase. Please try again.'
+        )
+
+        setLoading(false)
       }
-
-      const list = data || []
-
-      setProducts(list)
-      localStorage.setItem('l-products', JSON.stringify(list))
-      setLoadError('')
-      setLoading(false)
-    }
-
-    loadProducts()
-
-    const channel = supabase
-      .channel('home-products')
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'products'
-        },
-        () => loadProducts()
-      )
-      .subscribe()
+    )
 
     return () => {
       active = false
-      supabase.removeChannel(channel)
+      unsubscribe()
     }
   }, [])
 
@@ -235,6 +234,7 @@ export default function Home() {
 
     localStorage.setItem('l-favorites', JSON.stringify(next))
     setFavorites(next)
+
     window.dispatchEvent(new Event('favorites-updated'))
   }
 
@@ -252,7 +252,9 @@ export default function Home() {
 
     const cartProduct = {
       ...product,
-      price: saleActive ? getSalePrice(product) : Number(product.price || 0),
+      price: saleActive
+        ? getSalePrice(product)
+        : Number(product.price || 0),
       original_price: Number(product.price || 0),
       discount: saleActive ? Number(product.discount || 0) : 0,
       qty: 1
@@ -277,11 +279,12 @@ export default function Home() {
       : [...cart, cartProduct]
 
     localStorage.setItem('l-cart', JSON.stringify(next))
+
     window.dispatchEvent(new Event('cart-updated'))
 
     alert(
       saleActive
-        ? `Flash Sale price added to cart! ❤️`
+        ? 'Flash Sale price added to cart! ❤️'
         : 'Added to cart successfully! 🛍️'
     )
   }
@@ -294,7 +297,9 @@ export default function Home() {
     const matchCategory =
       category === 'All' || productCategory === category
 
-    const matchSearch = productName.includes(search.trim().toLowerCase())
+    const matchSearch = productName.includes(
+      search.trim().toLowerCase()
+    )
 
     return matchCategory && matchSearch
   })
@@ -377,6 +382,7 @@ export default function Home() {
                 color="#f5b942"
               />
             ))}
+
             <small>
               {Number(product.rating || 5).toFixed(1)}
             </small>
@@ -389,6 +395,7 @@ export default function Home() {
                   <del className="product-old-price">
                     ${Number(product.price || 0).toFixed(2)}
                   </del>
+
                   <strong className="product-sale-price">
                     ${getSalePrice(product).toFixed(2)}
                   </strong>
@@ -465,6 +472,7 @@ export default function Home() {
 
           <div className="hero-wow-card">
             <span>♡</span>
+
             <div>
               <strong>Love Your Skin</strong>
               <small>Beauty begins with you</small>
@@ -507,7 +515,10 @@ export default function Home() {
               </span>
 
               <h2>Flash Sale <span>♡</span></h2>
-              <p>Special prices for your favorite beauty products.</p>
+
+              <p>
+                Special prices for your favorite beauty products.
+              </p>
             </div>
 
             <a href="#products" className="flash-sale-view-all">
@@ -518,7 +529,10 @@ export default function Home() {
 
           <div className="flash-sale-grid">
             {saleProducts.map(product => {
-              const countdown = getCountdown(product.sale_end, now)
+              const countdown = getCountdown(
+                product.sale_end,
+                now
+              )
 
               return (
                 <div className="flash-sale-card" key={product.id}>
@@ -550,7 +564,9 @@ export default function Home() {
                       <Heart
                         size={19}
                         fill={
-                          favorites.some(id => String(id) === String(product.id))
+                          favorites.some(
+                            id => String(id) === String(product.id)
+                          )
                             ? '#ff315b'
                             : 'none'
                         }
@@ -560,7 +576,9 @@ export default function Home() {
                   </div>
 
                   <div className="flash-sale-info">
-                    <span>{product.category || 'Beauty'}</span>
+                    <span>
+                      {product.category || 'Beauty'}
+                    </span>
 
                     <Link
                       to={`/product/${product.id}`}
@@ -573,6 +591,7 @@ export default function Home() {
                       <strong>
                         ${getSalePrice(product).toFixed(2)}
                       </strong>
+
                       <del>
                         ${Number(product.price || 0).toFixed(2)}
                       </del>
@@ -580,6 +599,7 @@ export default function Home() {
 
                     <div className="flash-sale-timer">
                       <Clock size={14} />
+
                       <span>
                         {product.sale_end
                           ? `Ends in ${countdown}`
@@ -606,12 +626,15 @@ export default function Home() {
       <section className="products-section" id="products">
         <div className="section-heading">
           <h2>Our Skincare Collection</h2>
-          <p>Find the perfect care for your beautiful skin.</p>
+          <p>
+            Find the perfect care for your beautiful skin.
+          </p>
         </div>
 
         {/* SEARCH */}
         <div className="shop-search">
           <Search size={20} />
+
           <input
             type="text"
             placeholder="Search skincare products..."
@@ -658,6 +681,7 @@ export default function Home() {
           <div className="empty-products">
             <span>🌸</span>
             <h3>{loadError}</h3>
+
             <button onClick={() => window.location.reload()}>
               Try again
             </button>
@@ -699,7 +723,9 @@ export default function Home() {
       <section className="beauty-banner">
         <div className="beauty-banner-content">
           <span>♡ A LITTLE LOVE FOR YOUR SKIN ♡</span>
+
           <h2>Be Your Own Kind of Beautiful</h2>
+
           <p>
             Take a moment for yourself.
             Your skin deserves love.

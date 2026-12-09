@@ -6641,3 +6641,249 @@ body {
   }
 }
  
+
+/* ABA QR PAYMENT */
+.aba-payment-box {
+  margin-top: 22px;
+  padding: 22px;
+  background: #fff7fa;
+  border: 1px solid #ffd6e5;
+  border-radius: 18px;
+}
+
+.aba-payment-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: #d83d75;
+}
+
+.aba-payment-header strong {
+  font-size: 17px;
+}
+
+.aba-payment-header p {
+  margin: 5px 0 0;
+  color: #987b89;
+  font-size: 13px;
+}
+
+.aba-qr-frame {
+  width: 270px;
+  max-width: 100%;
+  margin: 20px auto;
+  padding: 12px;
+  background: white;
+  border: 1px solid #f3dce5;
+  border-radius: 15px;
+}
+
+.aba-qr-frame img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.aba-account-name,
+.aba-amount {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  align-items: center;
+  margin: 14px 0;
+}
+
+.aba-account-name small,
+.aba-amount small {
+  color: #987b89;
+}
+
+.aba-account-name strong {
+  color: #513044;
+  font-size: 17px;
+}
+
+.aba-amount {
+  padding: 15px;
+  background: white;
+  border: 1px dashed #ed8eb0;
+  border-radius: 13px;
+}
+
+.aba-amount strong {
+  color: #e83e79;
+  font-size: 28px;
+}
+
+.aba-note {
+  color: #806575;
+  font-size: 13px;
+  line-height: 1.9;
+}
+
+.aba-upload-area {
+  margin-top: 20px;
+}
+
+.aba-upload-label {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 22px;
+  background: white;
+  border: 2px dashed #ed9ab8;
+  border-radius: 14px;
+  color: #d83d75;
+  cursor: pointer;
+  text-align: center;
+}
+
+.aba-upload-label input {
+  width: 100%;
+  max-width: 230px;
+  font-size: 12px;
+}
+
+.aba-upload-label small {
+  color: #987b89;
+}
+
+.aba-slip-preview {
+  position: relative;
+  margin-top: 15px;
+  padding: 10px;
+  background: white;
+  border-radius: 12px;
+  text-align: center;
+}
+
+.aba-slip-preview img {
+  display: block;
+  max-width: 100%;
+  max-height: 250px;
+  margin: auto;
+  object-fit: contain;
+}
+
+.aba-slip-preview button {
+  position: absolute;
+  top: 15px;
+  right: 15px;
+  width: 34px;
+  height: 34px;
+  border: none;
+  border-radius: 50%;
+  background: #e83e79;
+  color: white;
+  cursor: pointer;
+}
+
+.aba-slip-preview p {
+  overflow-wrap: anywhere;
+  color: #806575;
+  font-size: 12px;
+}
+
+.aba-verification-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin-top: 18px;
+  padding: 12px;
+  background: #fff;
+  border-radius: 10px;
+  color: #a35b79;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.aba-receipt-pending {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin: 20px 0;
+  padding: 16px;
+  background: #fff5e8;
+  border: 1px solid #f5d7a6;
+  border-radius: 12px;
+  color: #986329;
+}
+
+.aba-receipt-pending p {
+  margin: 6px 0 0;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.checkout-discount {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: #e83e79;
+}
+
+.checkout-error {
+  margin: 12px 0;
+  padding: 12px;
+  background: #fff1f2;
+  border-radius: 10px;
+  color: #dc2626;
+  font-size: 13px;
+}
+
+@media (max-width: 600px) {
+  .aba-payment-box {
+    padding: 15px;
+  }
+
+  .aba-qr-frame {
+    width: 240px;
+  }
+
+  .aba-amount strong {
+    font-size: 24px;
+  }
+}
+
+.aba-qr-frame {
+  width: 270px;
+  max-width: 100%;
+  margin: 20px auto;
+  padding: 12px;
+  background: white;
+  border: 1px solid #f3dce5;
+  border-radius: 15px;
+}
+
+.aba-real-qr {
+  display: block;
+  width: 100%;
+  height: auto;
+  object-fit: contain;
+}
+
+
+
+.checkout-loading-icon {
+  animation: checkout-spin 1s linear infinite;
+}
+
+@keyframes checkout-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.checkout-submit:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.aba-real-qr {
+  display: block;
+  width: 100%;
+  height: auto;
+  object-fit: contain;
+}
+

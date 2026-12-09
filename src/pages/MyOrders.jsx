@@ -1,22 +1,59 @@
 
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+
 import {
-  Package, Clock, CheckCircle, XCircle,
-  ShoppingBag, ArrowLeft, RefreshCw
+  Package,
+  Clock,
+  CheckCircle,
+  XCircle,
+  ShoppingBag,
+  ArrowLeft,
+  RefreshCw,
+  Image as ImageIcon
 } from 'lucide-react'
-import { supabase } from '../lib/supabase'
+
+import {
+  collection,
+  getDocs,
+  query,
+  where
+} from 'firebase/firestore'
+
+import { db } from '../lib/firebase'
 import { useAuth } from '../context/AuthContext'
 
 export default function MyOrders() {
   const { user } = useAuth()
 
+  const userId = user?.id || user?.uid
+
   const [orders, setOrders] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
+  // =====================================
+  // DATE HELPER
+  // =====================================
+
+  function getDateValue(date) {
+    if (!date) return 0
+
+    if (typeof date.toDate === 'function') {
+      return date.toDate().getTime()
+    }
+
+    const value = new Date(date).getTime()
+
+    return Number.isNaN(value) ? 0 : value
+  }
+
+  // =====================================
+  // FETCH ORDERS FROM FIREBASE
+  // =====================================
+
   async function fetchOrders() {
-    if (!user?.id) {
+    if (!userId) {
       setOrders([])
       setLoading(false)
       return
@@ -25,30 +62,79 @@ export default function MyOrders() {
     setLoading(true)
     setError('')
 
-    const { data, error } = await supabase
-      .from('orders')
-      .select('*')
-      .eq('user_id', user.id)
-      .order('created_at', { ascending: false })
+    try {
+      const ordersQuery = query(
+        collection(db, 'orders'),
+        where('user_id', '==', userId)
+      )
 
-    if (error) {
-      console.error('Fetch orders error:', error)
-      setError('មិនអាចទាញយក Order បានទេ។ សូមព្យាយាមម្ដងទៀត។')
-    } else {
-      setOrders(data || [])
+      const snapshot = await getDocs(ordersQuery)
+
+      const orderList = snapshot.docs.map(item => ({
+        id: item.id,
+        ...item.data()
+      }))
+
+      orderList.sort((a, b) =>
+        getDateValue(b.created_at) -
+        getDateValue(a.created_at)
+      )
+
+      setOrders(orderList)
+
+    } catch (err) {
+      console.error('Firebase Fetch Orders Error:', err)
+
+      setError(
+        'មិនអាចទាញយក Order បានទេ។ សូមព្យាយាមម្ដងទៀត។'
+      )
+
+    } finally {
+      setLoading(false)
     }
-
-    setLoading(false)
   }
 
   useEffect(() => {
     fetchOrders()
-  }, [user?.id])
+  }, [userId])
+
+  // =====================================
+  // FORMAT DATE
+  // =====================================
+
+  function formatDate(date) {
+    if (!date) return 'Date unavailable'
+
+    const dateValue = typeof date.toDate === 'function'
+      ? date.toDate()
+      : date
+
+    const parsedDate = new Date(dateValue)
+
+    if (Number.isNaN(parsedDate.getTime())) {
+      return 'Date unavailable'
+    }
+
+    return parsedDate.toLocaleString('en-US', {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit'
+    })
+  }
+
+  // =====================================
+  // ORDER STATUS
+  // =====================================
 
   function getStatus(status) {
     const value = (status || 'Pending').toLowerCase()
 
-    if (value === 'completed' || value === 'delivered') {
+    if (
+      value === 'completed' ||
+      value === 'delivered'
+    ) {
       return {
         label: 'Completed',
         className: 'order-status completed',
@@ -56,7 +142,10 @@ export default function MyOrders() {
       }
     }
 
-    if (value === 'cancelled' || value === 'canceled') {
+    if (
+      value === 'cancelled' ||
+      value === 'canceled'
+    ) {
       return {
         label: 'Cancelled',
         className: 'order-status cancelled',
@@ -64,9 +153,15 @@ export default function MyOrders() {
       }
     }
 
-    if (value === 'processing' || value === 'shipping') {
+    if (
+      value === 'processing' ||
+      value === 'shipping' ||
+      value === 'shipped'
+    ) {
       return {
-        label: value === 'shipping' ? 'Shipping' : 'Processing',
+        label: value === 'shipping' || value === 'shipped'
+          ? 'Shipping'
+          : 'Processing',
         className: 'order-status processing',
         icon: <Package size={16} />
       }
@@ -79,18 +174,28 @@ export default function MyOrders() {
     }
   }
 
-  function formatDate(date) {
-    return new Date(date).toLocaleString('en-US', {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit'
-    })
-  }
+  // =====================================
+  // PRODUCT DETAILS
+  // =====================================
 
   function getItemName(item) {
-    return item.name || item.title || item.product_name || 'Product'
+    return (
+      item.name ||
+      item.title ||
+      item.product_name ||
+      'Product'
+    )
+  }
+
+  function getItemImage(item) {
+    return (
+      item.image ||
+      item.img ||
+      item.thumbnail ||
+      item.product_image ||
+      item.image_url ||
+      ''
+    )
   }
 
   function getItemPrice(item) {
@@ -101,38 +206,59 @@ export default function MyOrders() {
     return Number(item.qty || item.quantity || 1)
   }
 
+  // =====================================
+  // LOADING SCREEN
+  // =====================================
+
   if (loading) {
     return (
       <div className="my-orders-page">
         <div className="orders-loading">
-          <RefreshCw className="loading-icon" size={30} />
+          <RefreshCw
+            className="loading-icon"
+            size={30}
+          />
+
           <p>Loading your orders...</p>
         </div>
       </div>
     )
   }
 
+  // =====================================
+  // MAIN PAGE
+  // =====================================
+
   return (
     <div className="my-orders-page">
+
       <div className="orders-container">
 
+        {/* BACK BUTTON */}
         <Link to="/" className="orders-back">
           <ArrowLeft size={18} />
           Back to Shopping
         </Link>
 
+        {/* HEADING */}
         <div className="orders-heading">
+
           <div className="orders-heading-icon">
             <ShoppingBag size={27} />
           </div>
 
           <div>
             <h1>My Orders</h1>
-            <p>មើលប្រវត្តិការបញ្ជាទិញរបស់អ្នក 💗</p>
+            <p>
+              មើលប្រវត្តិការបញ្ជាទិញរបស់អ្នក 💗
+            </p>
           </div>
+
         </div>
 
+        {/* SUMMARY */}
         <div className="orders-summary">
+
           <div>
             <span>Total Orders</span>
             <strong>{orders.length}</strong>
@@ -140,104 +266,209 @@ export default function MyOrders() {
 
           <div>
             <span>Completed</span>
+
             <strong>
-              {orders.filter(order =>
-                ['completed', 'delivered'].includes(
-                  (order.status || '').toLowerCase()
-                )
-              ).length}
+              {
+                orders.filter(order =>
+                  ['completed', 'delivered'].includes(
+                    (order.status || '').toLowerCase()
+                  )
+                ).length
+              }
             </strong>
           </div>
 
           <div>
             <span>Pending</span>
+
             <strong>
-              {orders.filter(order =>
-                (order.status || 'pending').toLowerCase() === 'pending'
-              ).length}
+              {
+                orders.filter(order =>
+                  (order.status || 'pending').toLowerCase() === 'pending'
+                ).length
+              }
             </strong>
           </div>
+
         </div>
 
+        {/* ERROR */}
         {error && (
           <div className="orders-error">
+
             <p>{error}</p>
-            <button onClick={fetchOrders}>Try Again</button>
+
+            <button onClick={fetchOrders}>
+              <RefreshCw size={15} />
+              Try Again
+            </button>
+
           </div>
         )}
 
+        {/* EMPTY ORDERS */}
         {!error && orders.length === 0 && (
           <div className="orders-empty">
+
             <div className="empty-order-icon">
               <Package size={45} />
             </div>
 
             <h2>No Orders Yet</h2>
-            <p>អ្នកមិនទាន់មានការបញ្ជាទិញនៅឡើយទេ។</p>
+
+            <p>
+              អ្នកមិនទាន់មានការបញ្ជាទិញនៅឡើយទេ។
+            </p>
 
             <Link to="/" className="shop-now-btn">
               <ShoppingBag size={18} />
               Start Shopping
             </Link>
+
           </div>
         )}
 
+        {/* ORDER LIST */}
         {!error && orders.length > 0 && (
           <div className="orders-list">
+
             {orders.map(order => {
+
               const status = getStatus(order.status)
+
               const items = Array.isArray(order.items)
                 ? order.items
                 : []
 
               return (
-                <div className="order-card" key={order.id}>
+                <div
+                  className="order-card"
+                  key={order.id}
+                >
+
+                  {/* ORDER HEADER */}
                   <div className="order-card-header">
+
                     <div>
-                      <span className="order-label">ORDER ID</span>
+                      <span className="order-label">
+                        ORDER ID
+                      </span>
+
                       <h3>#{order.id}</h3>
-                      <p>{formatDate(order.created_at)}</p>
+
+                      <p>
+                        {formatDate(order.created_at)}
+                      </p>
                     </div>
 
                     <span className={status.className}>
                       {status.icon}
                       {status.label}
                     </span>
+
                   </div>
 
+                  {/* PRODUCT ITEMS */}
                   <div className="order-items">
-                    {items.map((item, index) => (
-                      <div
-                        className="order-item"
-                        key={item.id || index}
-                      >
-                        <div className="order-item-icon">
-                          <ShoppingBag size={19} />
-                        </div>
 
-                        <div className="order-item-info">
-                          <strong>{getItemName(item)}</strong>
-                          <span>
-                            Qty: {getItemQty(item)}
-                          </span>
-                        </div>
+                    {items.map((item, index) => {
 
-                        <strong className="order-item-price">
-                          ${(getItemPrice(item) * getItemQty(item)).toFixed(2)}
-                        </strong>
-                      </div>
-                    ))}
+                      const image = getItemImage(item)
+
+                      return (
+                        <div
+                          className="order-item"
+                          key={item.id || index}
+                        >
+
+                          {/* PRODUCT IMAGE */}
+                          <div className="order-item-icon">
+
+                            {image ? (
+                              <img
+                                src={image}
+                                alt={getItemName(item)}
+                                style={{
+                                  width: '65px',
+                                  height: '65px',
+                                  objectFit: 'cover',
+                                  borderRadius: '12px',
+                                  display: 'block'
+                                }}
+                                onError={e => {
+                                  e.currentTarget.style.display = 'none'
+                                  e.currentTarget.nextElementSibling.style.display = 'flex'
+                                }}
+                              />
+                            ) : null}
+
+                            <div
+                              className="order-item-image-fallback"
+                              style={{
+                                display: image ? 'none' : 'flex',
+                                width: '65px',
+                                height: '65px',
+                                borderRadius: '12px',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                background: '#fff0f6',
+                                color: '#e879a5'
+                              }}
+                            >
+                              {image ? (
+                                <ImageIcon size={25} />
+                              ) : (
+                                <ShoppingBag size={25} />
+                              )}
+                            </div>
+
+                          </div>
+
+                          {/* PRODUCT INFO */}
+                          <div className="order-item-info">
+
+                            <strong>
+                              {getItemName(item)}
+                            </strong>
+
+                            <span>
+                              Qty: {getItemQty(item)}
+                            </span>
+
+                            <span>
+                              ${getItemPrice(item).toFixed(2)} / item
+                            </span>
+
+                          </div>
+
+                          {/* PRODUCT TOTAL */}
+                          <strong className="order-item-price">
+                            ${
+                              (
+                                getItemPrice(item) *
+                                getItemQty(item)
+                              ).toFixed(2)
+                            }
+                          </strong>
+
+                        </div>
+                      )
+                    })}
 
                     {items.length === 0 && (
                       <p className="no-order-items">
                         No product details available.
                       </p>
                     )}
+
                   </div>
 
+                  {/* ORDER FOOTER */}
                   <div className="order-card-footer">
+
                     <div>
                       <span>Total Amount</span>
+
                       <strong>
                         ${Number(order.total || 0).toFixed(2)}
                       </strong>
@@ -246,14 +477,18 @@ export default function MyOrders() {
                     <span className="order-payment">
                       {order.payment || 'Payment not specified'}
                     </span>
+
                   </div>
+
                 </div>
               )
             })}
+
           </div>
         )}
 
       </div>
+
     </div>
   )
 }
