@@ -22,17 +22,29 @@ import {
 
 import { auth, db } from '../lib/firebase'
 
-const AuthContext = createContext()
+const AuthContext = createContext(null)
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null)
   const [loading, setLoading] = useState(true)
 
-  // LOAD USER FROM FIRESTORE
+  // =====================================
+  // LOAD USER PROFILE
+  // =====================================
   async function loadUser(firebaseUser) {
     if (!firebaseUser) {
       setUser(null)
       return null
+    }
+
+    const currentUser = {
+      uid: firebaseUser.uid,
+      id: firebaseUser.uid,
+      email: firebaseUser.email || '',
+      role: 'user',
+      full_name: firebaseUser.displayName || '',
+      phone: '',
+      address: ''
     }
 
     try {
@@ -44,7 +56,6 @@ export function AuthProvider({ children }) {
       if (userSnap.exists()) {
         profile = userSnap.data()
       } else {
-        // New account: default role is always user
         profile = {
           email: firebaseUser.email || '',
           role: 'user',
@@ -57,84 +68,152 @@ export function AuthProvider({ children }) {
         await setDoc(userRef, profile)
       }
 
-      const currentUser = {
-        id: firebaseUser.uid,
-        email: firebaseUser.email || '',
+      const result = {
+        ...currentUser,
         role: profile.role || 'user',
         full_name: profile.full_name || '',
         phone: profile.phone || '',
         address: profile.address || ''
       }
 
-      setUser(currentUser)
-      return currentUser
+      setUser(result)
+      return result
+
     } catch (error) {
-      console.error('Firebase user profile error:', error)
-      setUser(null)
-      return null
+      console.error('Firestore Profile Error:', error)
+      setUser(currentUser)
+      return {
+        ...currentUser,
+        profileError: error.message
+      }
     }
   }
 
+  // =====================================
   // CHECK LOGIN STATE
+  // =====================================
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
-      try {
-        await loadUser(firebaseUser)
-      } finally {
+    const unsubscribe = onAuthStateChanged(
+      auth,
+      async (firebaseUser) => {
+        try {
+          await loadUser(firebaseUser)
+        } catch (error) {
+          console.error('Auth State Error:', error)
+          setUser(null)
+        } finally {
+          setLoading(false)
+        }
+      },
+      (error) => {
+        console.error('Firebase Auth Listener Error:', error)
+        setUser(null)
         setLoading(false)
       }
-    })
+    )
 
     return () => unsubscribe()
   }, [])
 
+  // =====================================
   // REGISTER
+  // =====================================
   async function register(email, password, profile = {}) {
-    email = email.trim().toLowerCase()
+    const cleanEmail = email.trim().toLowerCase()
 
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       return { error: 'Please enter a valid email!' }
     }
 
     if (password.length < 6) {
-      return { error: 'Password must be at least 6 characters!' }
+      return {
+        error: 'Password must be at least 6 characters!'
+      }
     }
 
-    if (email === 'admin@gmail.com') {
+    if (cleanEmail === 'admin@gmail.com') {
       return { error: 'This email is reserved!' }
     }
 
+    let credential
+
+    // STEP 1: CREATE FIREBASE AUTH ACCOUNT
     try {
-      const credential = await createUserWithEmailAndPassword(
+      console.log('Registering Firebase account:', cleanEmail)
+      console.log('Firebase Project:', auth.app.options.projectId)
+
+      credential = await createUserWithEmailAndPassword(
         auth,
-        email,
+        cleanEmail,
         password
       )
 
-      const userRef = doc(db, 'users', credential.user.uid)
+      console.log('Firebase Auth User Created:', credential.user.uid)
 
-      await setDoc(userRef, {
-        email,
-        role: 'user',
-        full_name: profile.full_name || profile.fullName || '',
-        phone: profile.phone || '',
-        address: profile.address || '',
-        createdAt: serverTimestamp()
+    } catch (error) {
+      console.error('Firebase Authentication Register Error:', {
+        code: error.code,
+        message: error.message
       })
 
-      const currentUser = await loadUser(credential.user)
-
       return {
-        success: true,
-        user: currentUser
+        error: `${error.code || 'auth/error'}: ${error.message}`
       }
+    }
+
+    // STEP 2: SAVE USER PROFILE TO FIRESTORE
+    const userData = {
+      email: cleanEmail,
+      role: 'user',
+      full_name: profile.full_name || profile.fullName || '',
+      phone: profile.phone || '',
+      address: profile.address || '',
+      createdAt: serverTimestamp()
+    }
+
+    let profileWarning = ''
+
+    try {
+      await setDoc(
+        doc(db, 'users', credential.user.uid),
+        userData
+      )
+
+      console.log('Firestore User Profile Created')
+
     } catch (error) {
-      console.error('Firebase Register Error:', error)
-      return { error: error.message }
+      console.error('Firestore Register Profile Error:', {
+        code: error.code,
+        message: error.message
+      })
+
+      profileWarning =
+        'Firebase Authentication account was created, but Firestore profile failed: ' +
+        error.message
+    }
+
+    const currentUser = {
+      uid: credential.user.uid,
+      id: credential.user.uid,
+      email: cleanEmail,
+      role: 'user',
+      full_name: userData.full_name,
+      phone: userData.phone,
+      address: userData.address
+    }
+
+    setUser(currentUser)
+
+    return {
+      success: true,
+      user: currentUser,
+      warning: profileWarning
     }
   }
 
+  // =====================================
   // LOGIN
+  // =====================================
   async function login(email, password) {
     try {
       const credential = await signInWithEmailAndPassword(
@@ -147,7 +226,7 @@ export function AuthProvider({ children }) {
 
       if (!currentUser) {
         return {
-          error: 'Cannot load your account profile. Please check Firestore Rules.'
+          error: 'Unable to load user profile.'
         }
       }
 
@@ -155,30 +234,51 @@ export function AuthProvider({ children }) {
         success: true,
         user: currentUser
       }
+
     } catch (error) {
-      console.error('Firebase Login Error:', error)
-      return { error: error.message }
+      console.error('Firebase Login Error:', {
+        code: error.code,
+        message: error.message
+      })
+
+      return {
+        error: `${error.code || 'auth/error'}: ${error.message}`
+      }
     }
   }
 
+  // =====================================
   // LOGOUT
+  // =====================================
   async function logout() {
     try {
       await signOut(auth)
       setUser(null)
+
       return { success: true }
+
     } catch (error) {
+      console.error('Firebase Logout Error:', error)
+
       return { error: error.message }
     }
   }
 
   return (
     <AuthContext.Provider
-      value={{ user, login, register, logout, loading }}
+      value={{
+        user,
+        login,
+        register,
+        logout,
+        loading
+      }}
     >
       {children}
     </AuthContext.Provider>
   )
 }
 
-export const useAuth = () => useContext(AuthContext)
+export function useAuth() {
+  return useContext(AuthContext)
+}

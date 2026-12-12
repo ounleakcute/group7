@@ -10,6 +10,9 @@
     "deploy": "npm run build && gh-pages -d dist"
   },
   "dependencies": {
+    "@capacitor/android": "^9.1.1",
+    "@capacitor/cli": "^9.1.1",
+    "@capacitor/core": "^9.1.1",
     "firebase": "^11.10.0",
     "lucide-react": "^0.468.0",
     "qrcode.react": "^4.2.0",

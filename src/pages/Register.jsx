@@ -20,8 +20,8 @@ export default function Register() {
     setError('')
     setSuccess('')
 
-    if (password.length < 5) {
-      setError('Password must be at least 5 characters!')
+    if (password.length < 6) {
+      setError('Password must be at least 6 characters!')
       return
     }
 
@@ -33,21 +33,27 @@ export default function Register() {
     setLoading(true)
 
     try {
-      const result = await register(email, password)
+      const result = await register(email.trim(), password)
 
-      if (result.error) {
+      if (result?.error) {
         setError(result.error)
         return
       }
 
-      if (result.message) {
-        setSuccess(result.message)
+      if (!result?.success || !result?.user?.uid) {
+        setError('Firebase did not return a new User ID.')
         return
       }
 
-      navigate('/')
+      setSuccess(
+        `Account created successfully! UID: ${result.user.uid}`
+      )
+
+      console.log('NEW FIREBASE UID:', result.user.uid)
+
     } catch (err) {
-      setError(err.message || 'Registration failed. Please try again.')
+      console.error('Register page error:', err)
+      setError(err.message || 'Registration failed.')
     } finally {
       setLoading(false)
     }
@@ -60,11 +66,22 @@ export default function Register() {
         <h1>Create Account</h1>
         <p>Join our lovely shopping family!</p>
 
-        {error && <div className="error-message">{error}</div>}
+        {error && (
+          <div className="error-message">
+            {error}
+          </div>
+        )}
 
         {success && (
-          <div className="success-message">
+          <div className="success-message" style={{ wordBreak: 'break-word' }}>
             {success}
+            <button
+              type="button"
+              onClick={() => navigate('/')}
+              style={{ display: 'block', marginTop: 12 }}
+            >
+              Continue to Home ♡
+            </button>
           </div>
         )}
 
@@ -81,10 +98,10 @@ export default function Register() {
         <div className="password-box">
           <input
             type={show ? 'text' : 'password'}
-            placeholder="At least 5 characters"
+            placeholder="At least 6 characters"
             value={password}
             onChange={e => setPassword(e.target.value)}
-            minLength={5}
+            minLength={6}
             required
           />
           <button type="button" onClick={() => setShow(!show)}>
@@ -98,14 +115,14 @@ export default function Register() {
           placeholder="Confirm your password"
           value={confirm}
           onChange={e => setConfirm(e.target.value)}
-          minLength={5}
+          minLength={6}
           required
         />
 
         <button
           className="primary-btn full-btn"
           type="submit"
-          disabled={loading}
+          disabled={loading || !!success}
         >
           {loading ? 'Creating account...' : 'Create Account ♡'}
         </button>
